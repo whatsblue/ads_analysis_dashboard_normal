@@ -13,7 +13,7 @@
  * --dry：只拉取+校验，不写盘（本地复现口径问题用）
  */
 import { resolve } from 'node:path';
-import { createDbSource } from './sources/db';
+import { createDbSource, makeDbRowsProvider } from './sources/db';
 import { createReorcClient } from './sources/reorc/client';
 import { discoverReorcTarget, extractDatabaseNames } from './sources/reorc/discover';
 import { beijingYesterday, createReorcSource, REORC_BASE_URL_DEFAULT } from './sources/reorc';
@@ -208,16 +208,24 @@ async function main() {
   );
 
   // v3 月度分片模式：REORC_START（默认 2026-01-01）~REORC_END（默认北京昨日）按自然月拉取
-  // 通道选择（2026-11-25）：有 REORC_OPENAPI_KEY 走开放 API 主通道（无需登录 token，不受 token 过期影响）；
-  // 否则回退 sql-query 通道（REORC_TOKEN + 连接自动发现）
+  // 通道选择：DB_URL 已配置走数仓直连（无平台分页/调度窗口限制，云服务器 cron 主通道）；
+  // 否则有 REORC_OPENAPI_KEY 走开放 API 主通道；再否则回退 sql-query 通道（REORC_TOKEN + 连接自动发现）
   if (args.monthly) {
     const start = process.env.REORC_START || '2026-01-01';
     const end = process.env.REORC_END || beijingYesterday();
     console.log(`[pipeline] 月度回填：${start} ~ ${end}`);
 
+    const dbUrl = process.env.DB_URL;
     const apiKey = process.env.REORC_OPENAPI_KEY;
     let payload: MonthlyPayload;
-    if (apiKey) {
+    if (dbUrl) {
+      console.log('[pipeline] 拉取通道：数仓直连（DB_URL，MySQL 协议；无平台分页/窗口限制）');
+      payload = await fetchMonthly({
+        start,
+        end,
+        rowsByTopic: makeDbRowsProvider({ log: (m) => console.log(`[pipeline][db] ${m}`) }),
+      });
+    } else if (apiKey) {
       console.log('[pipeline] 拉取通道：开放 API（数据服务 preview，无需 REORC_TOKEN）');
       payload = await fetchMonthly({
         start,
