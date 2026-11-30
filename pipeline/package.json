@@ -6,7 +6,8 @@
   "scripts": {
     "start": "tsx src/cli.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "probe:db": "node probe-db.mjs"
   },
   "dependencies": {
     "@ads/shared": "workspace:*",
