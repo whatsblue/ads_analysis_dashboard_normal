@@ -1,0 +1,87 @@
+# 直连数仓 + 阿里云服务器部署手册
+
+> 前置状态：`feat/direct-db` 已实现 db 通道适配器（`pipeline/src/sources/db.ts`）；SelectDB 与阿里云 ECS 均为自购，白名单/账号自助配置。目标 SLA：T+1 09:00 前看板数据与观远 BI 一致。
+
+## 1. SelectDB 侧（阿里云控制台）
+
+1. **Endpoint**：实例详情 → 网络信息 → 取 MySQL 协议地址（公网 endpoint 或与 ECS 同 VPC 的**内网 endpoint**，内网优先：免白名单、免流量费）；端口通常 `9030`。
+2. **只读账号**（已有 `AI_ads_dashboard` 可跳过；建议专用账号仅 SELECT）：
+
+   ```sql
+   CREATE USER 'ads_ro'@'%' IDENTIFIED BY '<强密码>';
+   GRANT SELECT_PRIV ON data_warehouse_prod.ads_marketing_channel_daily        TO 'ads_ro'@'%';
+   GRANT SELECT_PRIV ON data_warehouse_prod.ads_marketing_campaign_daily       TO 'ads_ro'@'%';
+   GRANT SELECT_PRIV ON data_warehouse_prod.ads_marketing_country_daily        TO 'ads_ro'@'%';
+   GRANT SELECT_PRIV ON data_warehouse_prod.ads_marketing_age_daily            TO 'ads_ro'@'%';
+   GRANT SELECT_PRIV ON data_warehouse_prod.ads_marketing_spu_daily            TO 'ads_ro'@'%';
+   GRANT SELECT_PRIV ON data_warehouse_prod.ads_marketing_creative_by_ad_daily TO 'ads_ro'@'%';
+   GRANT SELECT_PRIV ON data_warehouse_prod.ads_google_deep_dive_daily         TO 'ads_ro'@'%';
+   GRANT SELECT_PRIV ON data_warehouse_prod.ods_eccang_order                   TO 'ads_ro'@'%';
+   GRANT SELECT_PRIV ON data_warehouse_prod.ods_edm_ads_shopify_marketing_attribution_daily TO 'ads_ro'@'%';
+   GRANT SELECT_PRIV ON belle_oversea.dim_facebook_ad_info_mapping_current     TO 'ads_ro'@'%';
+   FLUSH PRIVILEGES;
+   ```
+
+3. **白名单**（走公网 endpoint 时）：网络与安全 → 白名单 → 加 ECS **固定公网 IP**（内网 endpoint 免此步）。
+
+## 2. 服务器初始化
+
+```bash
+sudo bash docs/deploy/server-init.sh        # 时区/账户/Node22/pnpm/git/目录骨架
+```
+
+## 3. 凭据与代码（ads-pipeline 用户）
+
+1. `/etc/ads-pipeline/env`（600，凭据唯一落点）：
+
+   ```
+   DB_URL=mysql://AI_ads_dashboard:<密码>@<endpoint>:9030/data_warehouse_prod
+   PIPELINE_MODE=monthly
+   GITHUB_PAT=<repo 内容写权限 PAT>
+   WEBHOOK=<机器人地址，可选>
+   ```
+
+   > 密码含特殊字符时需 URL 编码（如 `@` → `%40`）。
+2. clone 并持久化 PAT（push 数据文件用）：
+
+   ```bash
+   su - ads-pipeline
+   git clone https://github.com/whatsblue/ads_analysis_dashboard_normal.git /opt/ads_analysis_dashboard_normal
+   cd /opt/ads_analysis_dashboard_normal
+   git config credential.helper store   # 首次 push 输入一次用户名+PAT，此后自动
+   pnpm install
+   sudo cp docs/deploy/run-pipeline.sh /opt/ads-pipeline/ && chmod +x /opt/ads-pipeline/run-pipeline.sh
+   ```
+
+## 4. 首次验证与对账（上线门禁）
+
+```bash
+# ① dry：连通 + 20 主题行数 + validate
+/opt/ads-pipeline/run-pipeline.sh 前先手动跑：
+set -a; source /etc/ads-pipeline/env; set +a
+REORC_START="$(date -d '-1 month' +%Y-%m)-01" pnpm --filter pipeline start -- --dry
+
+# ② 真实写盘一次，与线上 main 数据全量 diff（reconcile_diff.cjs，预期逐位一致）
+# ③ PASS 后 feat/direct-db 合 main，服务器切回 main
+```
+
+## 5. 上调度
+
+```bash
+crontab docs/deploy/crontab.ads-pipeline    # 07:00 主批次 / 08:10 兜底 / 周日 15:00 全量
+crontab -l                                  # 核对
+```
+
+## 6. 验收标准
+
+- 连续 3 日：主批次 `genAt ≤ 08:00`、最新数据日 = T-1、与观远 BI 锚点一致（<1 USD 残差属 BI 06:01 快照时点差，预期内）
+- 告警通路：手动改错 DB_URL 跑一次 → webhook 收到告警 → 恢复正确值
+
+## 7. 故障速查
+
+| 现象 | 排查 |
+|---|---|
+| `DB_URL 连接失败` | 白名单是否含 ECS 出口 IP（`curl ifconfig.me` 核对）；endpoint/端口是否正确；内网路线需同 VPC |
+| `缺少 DB_URL` | env 文件未配置或 run-pipeline.sh 未 source 成功 |
+| 某主题行数为 0 | 该表授权是否遗漏（§1 第 2 步逐表核对）；数据是否尚未落库 |
+| push 403 | GITHUB_PAT 权限（需 repo 内容写）或 credential.helper 未配置 |

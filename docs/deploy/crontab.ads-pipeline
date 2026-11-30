@@ -1,0 +1,14 @@
+# ads-pipeline 用户 crontab（安装：crontab docs/deploy/crontab.ads-pipeline）
+# 时区已设 Asia/Shanghai，以下均为北京时间。
+
+# 主批次：每日 07:00 拉近 2 自然月，08:00 前完成上线（09:00 SLA，含 ETL 凌晨尾巴回填）
+0 7 * * * /opt/ads-pipeline/run-pipeline.sh >> /var/log/ads-pipeline/daily.log 2>&1
+
+# 兜底批次：08:10 重跑，数据无变化自动空跳过（幂等无副作用），收敛凌晨迟到的回传
+10 8 * * * /opt/ads-pipeline/run-pipeline.sh >> /var/log/ads-pipeline/daily.log 2>&1
+
+# 全量收敛：周日 15:00 低峰，全历史 23 个月幂等重生成（收敛历史月迟到回传/漂移）
+0 15 * * 0 /opt/ads-pipeline/run-pipeline.sh --full >> /var/log/ads-pipeline/full.log 2>&1
+
+# 日志轮转兜底：每周一 03:00 压缩 7 天前的日志（logrotate 亦可，此为最简兜底）
+0 3 * * 1 find /var/log/ads-pipeline -name '*.log' -mtime +7 -exec gzip {} \; 2>/dev/null || true
