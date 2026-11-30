@@ -13,6 +13,7 @@
  * --dry：只拉取+校验，不写盘（本地复现口径问题用）
  */
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createDbSource, makeDbRowsProvider } from './sources/db';
 import { createReorcClient } from './sources/reorc/client';
 import { discoverReorcTarget, extractDatabaseNames } from './sources/reorc/discover';
@@ -42,7 +43,8 @@ function parseArgs(argv: string[]): Args {
   // 通道默认值优先取环境变量（CI 传参通道），CLI flag 仍可覆盖
   const args: Args = {
     source: (process.env.PIPELINE_SOURCE as SourceKind) || 'rdfile',
-    out: resolve(import.meta.dirname, '../../frontend/public/data'),
+    // import.meta.dirname 需 Node 20.11+；?? 兼容 Node 18（服务器实测 18.20.8 可用）
+    out: resolve(import.meta.dirname ?? fileURLToPath(new URL('.', import.meta.url)), '../../frontend/public/data'),
     dry: false,
     monthly: process.env.PIPELINE_MODE === 'monthly',
     merge: process.env.PIPELINE_MERGE === 'true',
