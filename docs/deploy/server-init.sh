@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# 服务器一次性初始化（Ubuntu 22.04，root/sudo 执行）：时区/账户/Node22/pnpm/git/目录骨架。
+# 服务器一次性初始化（Ubuntu 22.04，root/sudo 执行）：账户/Node22/pnpm/git/目录骨架。
 # 前提：ECS 与 SelectDB 同地域同 VPC（内网直连）或已配好公网白名单。
 # 执行：sudo bash docs/deploy/server-init.sh
 set -euo pipefail
 
-# ① 时区（cron 时点语义 = 北京时间）
-timedatectl set-timezone Asia/Shanghai
+# ① 时区：系统时区保持原样不动（避免影响服务器上其他服务的 cron/日志时间基准）。
+#    北京时间语义由两处保证：crontab 顶部 CRON_TZ=Asia/Shanghai（仅本 crontab 生效）
+#    与 run-pipeline.sh 内 date -u 显式 UTC+8 计算（不依赖系统时区）。
 
 # ② 专用非 root 运行账户
 useradd -m -s /bin/bash ads-pipeline 2>/dev/null || echo "账户已存在，跳过"

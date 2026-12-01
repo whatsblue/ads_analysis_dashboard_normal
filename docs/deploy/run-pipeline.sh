@@ -15,7 +15,9 @@ cd "$REPO"
 if [ "${1:-}" = "--full" ]; then
   export REORC_START=2025-01-01
 else
-  export REORC_START="$(date -d '-1 month' +%Y-%m)-01"
+  # 北京时区无关化：显式 UTC+8 计算北京当前月首再退一月，不依赖系统时区（UTC 系统月初边缘态也正确）
+  bj_month_first=$(date -u -d "+8 hours" +%Y-%m-01)
+  export REORC_START=$(date -u -d "$bj_month_first -1 month" +%Y-%m-01)
 fi
 echo "[run-pipeline] 窗口起点 REORC_START=$REORC_START 通道=DB_URL 直连"
 

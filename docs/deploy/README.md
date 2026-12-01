@@ -27,7 +27,7 @@
 ## 2. 服务器初始化
 
 ```bash
-sudo bash docs/deploy/server-init.sh        # 时区/账户/Node22/pnpm/git/目录骨架
+sudo bash docs/deploy/server-init.sh        # 账户/Node22/pnpm/git/目录骨架（系统时区不动，北京时间语义见 §5）
 ```
 
 ## 3. 凭据与代码（ads-pipeline 用户）
@@ -59,7 +59,8 @@ sudo bash docs/deploy/server-init.sh        # 时区/账户/Node22/pnpm/git/目�
 # ① dry：连通 + 20 主题行数 + validate
 /opt/ads-pipeline/run-pipeline.sh 前先手动跑：
 set -a; source /etc/ads-pipeline/env; set +a
-REORC_START="$(date -d '-1 month' +%Y-%m)-01" pnpm --filter pipeline start -- --dry
+bj_month_first=$(date -u -d "+8 hours" +%Y-%m-01)   # 时区无关：显式 UTC+8 计算北京当前月首
+REORC_START=$(date -u -d "$bj_month_first -1 month" +%Y-%m-01) pnpm --filter pipeline start -- --dry
 
 # ② 真实写盘一次，与线上 main 数据全量 diff（reconcile_diff.cjs，预期逐位一致）
 # ③ PASS 后 feat/direct-db 合 main，服务器切回 main
@@ -69,6 +70,7 @@ REORC_START="$(date -d '-1 month' +%Y-%m)-01" pnpm --filter pipeline start -- --
 
 ```bash
 crontab docs/deploy/crontab.ads-pipeline    # 07:00 主批次 / 08:10 兜底 / 周日 15:00 全量
+# 注：系统时区保持原样不动；crontab 顶部 CRON_TZ=Asia/Shanghai 仅对本 crontab 生效为北京时间
 crontab -l                                  # 核对
 ```
 

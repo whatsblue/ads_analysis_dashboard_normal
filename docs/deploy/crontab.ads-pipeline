@@ -1,7 +1,10 @@
 # ads-pipeline 用户 crontab（安装：crontab docs/deploy/crontab.ads-pipeline）
-# 时区已设 Asia/Shanghai，以下均为北京时间。
+# 时区安全：系统时区保持原样不动（不影响服务器上其他服务的 cron/日志时间基准）。
+# CRON_TZ 仅对以下作业生效为北京时间（cronie >= 1.4.11，CentOS 7 自带版本支持）；
+# 若 crond 过老不支持 CRON_TZ，请按系统时区换算以下触发时点。
+CRON_TZ=Asia/Shanghai
 
-# 主批次：每日 07:00 拉近 2 自然月，08:00 前完成上线（09:00 SLA，含 ETL 凌晨尾巴回填）
+# 主批次：每日 07:00（北京）拉近 2 自然月，08:00 前完成上线（09:00 SLA，含 ETL 凌晨尾巴回填）
 0 7 * * * /opt/ads-pipeline/run-pipeline.sh >> /var/log/ads-pipeline/daily.log 2>&1
 
 # 兜底批次：08:10 重跑，数据无变化自动空跳过（幂等无副作用），收敛凌晨迟到的回传
