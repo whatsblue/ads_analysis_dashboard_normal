@@ -20,22 +20,23 @@ console.log('[probe] SELECT 1:', JSON.stringify(ok));
 const [tables] = await conn.query(`SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = 'data_warehouse_prod'`);
 console.log('[probe] data_warehouse_prod 表总数:', tables[0].n);
 
-// 取数核心表逐张可见性 + 昨日数据量
+// 取数核心表逐张可见性 + 昨日数据量。ads_* 用 dt 分区列等值过滤；
+// ods_eccang_order 无 dt 列（platform_paid_date 为 datetime），按 gmv 主题 SQL 口径用半开区间。
 const coreTables = [
-  'ads_marketing_channel_daily',
-  'ads_marketing_campaign_daily',
-  'ads_marketing_country_daily',
-  'ads_marketing_age_daily',
-  'ads_marketing_spu_daily',
-  'ads_marketing_creative_by_ad_daily',
-  'ads_google_deep_dive_daily',
-  'ods_eccang_order',
-  'ods_edm_ads_shopify_marketing_attribution_daily',
+  { t: 'ads_marketing_channel_daily' },
+  { t: 'ads_marketing_campaign_daily' },
+  { t: 'ads_marketing_country_daily' },
+  { t: 'ads_marketing_age_daily' },
+  { t: 'ads_marketing_spu_daily' },
+  { t: 'ads_marketing_creative_by_ad_daily' },
+  { t: 'ads_google_deep_dive_daily' },
+  { t: 'ods_eccang_order', where: `platform_paid_date >= '${yesterday}' AND platform_paid_date < DATE_ADD('${yesterday}', INTERVAL 1 DAY)` },
+  { t: 'ods_edm_ads_shopify_marketing_attribution_daily' },
 ];
 let missing = 0;
-for (const t of coreTables) {
+for (const { t, where } of coreTables) {
   try {
-    const [r] = await conn.query(`SELECT COUNT(*) AS n FROM data_warehouse_prod.${t} WHERE dt = '${yesterday}'`);
+    const [r] = await conn.query(`SELECT COUNT(*) AS n FROM data_warehouse_prod.${t} WHERE ${where ?? `dt = '${yesterday}'`}`);
     console.log(`[probe] ${t} ${yesterday} 行数: ${r[0].n}`);
   } catch (e) {
     missing++;
