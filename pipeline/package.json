@@ -7,7 +7,8 @@
     "start": "tsx src/cli.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "probe:db": "node probe-db.mjs"
+    "probe:db": "node probe-db.mjs",
+    "probe:charset": "node probe-charset.mjs"
   },
   "dependencies": {
     "@ads/shared": "workspace:*",
