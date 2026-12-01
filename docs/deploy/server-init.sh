@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 服务器一次性初始化（Ubuntu 22.04，root/sudo 执行）：账户/Node22/pnpm/git/目录骨架。
+# 服务器一次性初始化（root/sudo 执行）：账户/Node/pnpm/git/目录骨架。
 # 前提：ECS 与 SelectDB 同地域同 VPC（内网直连）或已配好公网白名单。
 # 执行：sudo bash docs/deploy/server-init.sh
 set -euo pipefail
@@ -11,7 +11,7 @@ set -euo pipefail
 # ② 专用非 root 运行账户
 useradd -m -s /bin/bash ads-pipeline 2>/dev/null || echo "账户已存在，跳过"
 
-# ③ Node 22 LTS + git + pnpm
+# ③ Node 22 LTS + git + pnpm（Ubuntu/Debian 示例；CentOS 7 改用 nodesource el7 + yum）
 curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
 apt-get install -y nodejs git
 npm i -g pnpm
