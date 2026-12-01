@@ -41,6 +41,18 @@ function deepDiff(a, b, path, samples) {
   if (typeof a === 'number' && typeof b === 'number' &&
       Math.abs(a - b) <= 1e-6 + 1e-9 * Math.max(Math.abs(a), Math.abs(b))) return 0;
   if (Array.isArray(a) && Array.isArray(b)) {
+    // 集合语义数组（SQL 无 ORDER BY，输出序不稳定，顺序无业务含义）：排序后逐位比较。
+    // adList=[广告名,类型,编号] 按名查询；combos=[type,brand] 枚举对。其余数组（如 cell 七元组）顺序敏感，逐位比较。
+    if (path === 'dims-ads.json.adList' || path === 'dims.json.combos') {
+      const sa = a.map((x) => JSON.stringify(x)).sort();
+      const sb = b.map((x) => JSON.stringify(x)).sort();
+      let n = Math.abs(sa.length - sb.length);
+      if (sa.length !== sb.length && samples.length < SAMPLE_LIMIT)
+        samples.push(`${path}: 集合长度 ${a.length} → ${b.length}`);
+      const len = Math.min(sa.length, sb.length);
+      for (let i = 0; i < len; i++) n += deepDiff(sa[i], sb[i], `${path}[${i}]`, samples);
+      return n;
+    }
     let n = Math.abs(a.length - b.length);
     if (a.length !== b.length && samples.length < SAMPLE_LIMIT)
       samples.push(`${path}: 数组长度 ${a.length} → ${b.length}`);
