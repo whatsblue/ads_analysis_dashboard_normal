@@ -13,7 +13,8 @@
  * --dry：只拉取+校验，不写盘（本地复现口径问题用）
  */
 import { resolve } from 'node:path';
-import { createDbSource } from './sources/db';
+import { fileURLToPath } from 'node:url';
+import { createDbSource, makeDbRowsProvider } from './sources/db';
 import { createReorcClient } from './sources/reorc/client';
 import { discoverReorcTarget, extractDatabaseNames } from './sources/reorc/discover';
 import { beijingYesterday, createReorcSource, REORC_BASE_URL_DEFAULT } from './sources/reorc';
@@ -42,12 +43,14 @@ function parseArgs(argv: string[]): Args {
   // 通道默认值优先取环境变量（CI 传参通道），CLI flag 仍可覆盖
   const args: Args = {
     source: (process.env.PIPELINE_SOURCE as SourceKind) || 'rdfile',
-    out: resolve(import.meta.dirname, '../../frontend/public/data'),
+    // import.meta.dirname 需 Node 20.11+；?? 兼容 Node 18（服务器实测 18.20.8 可用）
+    out: resolve(import.meta.dirname ?? fileURLToPath(new URL('.', import.meta.url)), '../../frontend/public/data'),
     dry: false,
     monthly: process.env.PIPELINE_MODE === 'monthly',
     merge: process.env.PIPELINE_MERGE === 'true',
   };
   for (const a of argv) {
+    if (a === '--') continue;   // pnpm 9 会把 -- 字面量传给脚本（npm 会丢弃），跳过以兼容两种调用
     if (a.startsWith('--source=')) args.source = a.slice('--source='.length) as SourceKind;
     else if (a.startsWith('--in=')) args.input = a.slice('--in='.length);
     else if (a.startsWith('--out=')) args.out = a.slice('--out='.length);
@@ -208,16 +211,24 @@ async function main() {
   );
 
   // v3 月度分片模式：REORC_START（默认 2026-01-01）~REORC_END（默认北京昨日）按自然月拉取
-  // 通道选择（2026-11-25）：有 REORC_OPENAPI_KEY 走开放 API 主通道（无需登录 token，不受 token 过期影响）；
-  // 否则回退 sql-query 通道（REORC_TOKEN + 连接自动发现）
+  // 通道选择：DB_URL 已配置走数仓直连（无平台分页/调度窗口限制，云服务器 cron 主通道）；
+  // 否则有 REORC_OPENAPI_KEY 走开放 API 主通道；再否则回退 sql-query 通道（REORC_TOKEN + 连接自动发现）
   if (args.monthly) {
     const start = process.env.REORC_START || '2026-01-01';
     const end = process.env.REORC_END || beijingYesterday();
     console.log(`[pipeline] 月度回填：${start} ~ ${end}`);
 
+    const dbUrl = process.env.DB_URL;
     const apiKey = process.env.REORC_OPENAPI_KEY;
     let payload: MonthlyPayload;
-    if (apiKey) {
+    if (dbUrl) {
+      console.log('[pipeline] 拉取通道：数仓直连（DB_URL，MySQL 协议；无平台分页/窗口限制）');
+      payload = await fetchMonthly({
+        start,
+        end,
+        rowsByTopic: makeDbRowsProvider({ log: (m) => console.log(`[pipeline][db] ${m}`) }),
+      });
+    } else if (apiKey) {
       console.log('[pipeline] 拉取通道：开放 API（数据服务 preview，无需 REORC_TOKEN）');
       payload = await fetchMonthly({
         start,
