@@ -56,6 +56,9 @@ const defaultConnect = async (url: string): Promise<DbQueryable> => {
     // charset UTF8MB4_GENERAL_CI：广告名含 emoji/4 字节字符（如 📈🇸🇦），必须宣告 utf8mb4——
     // 默认 utf8mb3 宣告下 Doris 转码替换成字面 ?；注意小写 'utf8mb4' 不在 mysql2 charset 表内会静默回退（实测 2026-12-01）。
     conn = await mysql.createConnection({ uri: url, dateStrings: true, charset: 'UTF8MB4_GENERAL_CI' });
+    // 握手包 charset 宣告对 Doris 不生效（实测两轮 charset 参数后 emoji 仍被转成 ?），
+    // 连接建立后显式设置会话字符集——SET NAMES 是 MySQL 生态的权威方式，Doris 兼容支持。
+    await conn.query('SET NAMES utf8mb4');
   } catch (err) {
     throw new DbConfigError(
       `DB_URL 连接失败：${err instanceof Error ? err.message : String(err)}。` +
