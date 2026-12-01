@@ -38,6 +38,9 @@ if git diff --cached --quiet; then
 else
   git -c user.name=ads-pipeline -c user.email="ads-pipeline@$(hostname)" \
     commit -m "chore(data): auto update via cron"
+  # push 前收敛远端（与 CI 双写 main 竞态防护）：产物 commit rebase 到最新 main，
+  # 同文件冲突时以本地产物为准（rebase 语境 theirs=被重放的本地 commit）
+  git pull --rebase -X theirs origin main
   git push origin main
   echo "[run-pipeline] 已 push，Pages 部署中"
 fi
