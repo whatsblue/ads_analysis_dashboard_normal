@@ -37,11 +37,12 @@ sudo bash docs/deploy/server-init.sh        # 账户/Node22/pnpm/git/目录骨�
    ```
    DB_URL=mysql://AI_ads_dashboard:<密码>@<endpoint>:9030/data_warehouse_prod
    PIPELINE_MODE=monthly
+   PIPELINE_MERGE=true
    GITHUB_PAT=<repo 内容写权限 PAT>
    WEBHOOK=<机器人地址，可选>
    ```
 
-   > 密码含特殊字符时需 URL 编码（如 `@` → `%40`）。
+   > 密码含特殊字符时需 URL 编码（如 `@` → `%40`）。**PIPELINE_MERGE=true 不可缺**：日常近 2 月批次合并窗口外历史月分片与全局 dims，缺失会纯覆盖丢掉历史月份；`--full` 全量批次由 run-pipeline.sh 内置置回 false（对齐 CI 周日全量的纯覆盖语义）。
 2. clone 并持久化 PAT（push 数据文件用）：
 
    ```bash
@@ -62,7 +63,11 @@ set -a; source /etc/ads-pipeline/env; set +a
 bj_month_first=$(date -u -d "+8 hours" +%Y-%m-01)   # 时区无关：显式 UTC+8 计算北京当前月首
 REORC_START=$(date -u -d "$bj_month_first -1 month" +%Y-%m-01) pnpm --filter pipeline start -- --dry
 
-# ② 真实写盘一次，与线上 main 数据全量 diff（reconcile_diff.cjs，预期逐位一致）
+# ② 真实写盘一次，与线上 main 数据全量 diff（tools/reconcile-diff.mjs，预期：既有月份逐位一致，仅新增当月分片）
+REORC_START=$(date -u -d "$bj_month_first -1 month" +%Y-%m-01) pnpm --filter pipeline start
+mkdir -p /tmp/ads-baseline && git fetch origin main && \
+git archive origin/main frontend/public/data | tar -x -C /tmp/ads-baseline
+node tools/reconcile-diff.mjs /tmp/ads-baseline/frontend/public/data frontend/public/data
 # ③ PASS 后 feat/direct-db 合 main，服务器切回 main
 ```
 

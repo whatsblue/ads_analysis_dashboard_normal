@@ -27,6 +27,7 @@ cat <<'EOF'
 1. 编辑 /etc/ads-pipeline/env 填入（示例，替换尖括号内容）：
      DB_URL=mysql://AI_ads_dashboard:<密码>@<SelectDB endpoint>:9030/data_warehouse_prod
      PIPELINE_MODE=monthly
+     PIPELINE_MERGE=true
      GITHUB_PAT=<repo 内容写权限 PAT>
      WEBHOOK=<钉钉/企业微信机器人地址，可选>
 2. su - ads-pipeline，clone 仓库并配置 PAT 凭证（见 docs/deploy/README.md §3）

@@ -8,12 +8,13 @@ set -euo pipefail
 REPO=/opt/ads_analysis_dashboard_normal
 ENVF=/etc/ads-pipeline/env
 
-set -a; source "$ENVF"; set +a   # 导出 DB_URL/PIPELINE_MODE/GITHUB_PAT/WEBHOOK
+set -a; source "$ENVF"; set +a   # 导出 DB_URL/PIPELINE_MODE/PIPELINE_MERGE/GITHUB_PAT/WEBHOOK
 cd "$REPO"
 
-# 主批次窗口 = 近 2 自然月（如 11-30 跑 → 2026-10-01 起）；--full 覆盖为全历史
+# 主批次窗口 = 近 2 自然月（如 11-30 跑 → 2026-10-01 起）；--full 覆盖为全历史纯覆盖语义
 if [ "${1:-}" = "--full" ]; then
   export REORC_START=2025-01-01
+  export PIPELINE_MERGE=false   # 对齐 CI 周日全量语义：纯覆盖（口径变更时的重置），不合并旧基线
 else
   # 北京时区无关化：显式 UTC+8 计算北京当前月首再退一月，不依赖系统时区（UTC 系统月初边缘态也正确）
   bj_month_first=$(date -u -d "+8 hours" +%Y-%m-01)
