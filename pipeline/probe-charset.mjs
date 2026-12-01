@@ -25,11 +25,18 @@ FROM data_warehouse_prod.ads_marketing_creative_by_ad_daily
 WHERE ad_name LIKE '%20261015%PIC%' AND dt >= '2026-10-15' AND dt <= '2026-10-22'
 ORDER BY dt LIMIT 1`;
 
-const run = async (label, withSetNames) => {
-  console.log(`\n===== 连接${label}（${withSetNames ? 'SET NAMES utf8mb4 已执行' : '默认会话'}）=====`);
-  const conn = await mysql.createConnection(url);
+// 连接C 修复路径：字符串列强制按完整 UTF-8 解码（与管线 typeCast 修复一致）；顺带收集列类型，白名单未命中时可诊断
+const seenTypes = new Set();
+const typeCastC = (field, next) => {
+  seenTypes.add(field.type);
+  return ['VAR_STRING', 'VARCHAR', 'STRING', 'CHAR', 'TEXT'].includes(field.type) ? field.string('utf8') : next();
+};
+
+const run = async (label, connOptions, note, setNames) => {
+  console.log(`\n===== 连接${label}（${note}）=====`);
+  const conn = await mysql.createConnection(connOptions);
   try {
-    if (withSetNames) await conn.query('SET NAMES utf8mb4');
+    if (setNames) await conn.query('SET NAMES utf8mb4');
     try {
       const [vars] = await conn.query("SHOW VARIABLES LIKE 'character_set\\_%'");
       for (const v of vars) console.log(`  ${v.Variable_name} = ${v.Value}`);
@@ -53,10 +60,13 @@ const run = async (label, withSetNames) => {
   }
 };
 
-await run('A', true);
-await run('B', false);
+await run('A', { uri: url, dateStrings: true }, 'SET NAMES utf8mb4 已执行', true);
+await run('B', { uri: url, dateStrings: true }, '默认会话（对照基线）');
+await run('C', { uri: url, dateStrings: true, typeCast: typeCastC }, 'typeCast 强制 utf8 解码（管线修复验证）');
+console.log(`\n[诊断] 连接C 列类型集合: ${[...seenTypes].join(', ')}`);
 
 console.log('\n[charset-probe] 判定分支：');
 console.log('  两连接 HEX 都以 3f 开头 → 数据在数仓存储层已损坏（上游同步字符集问题），需数仓管理员处理，管线查询层无解');
 console.log('  A=f0 开头 / B=3f 开头 → SET NAMES 生效且数据完好 → 管线上次跑的是旧代码，确认 git log 后重跑管线');
-console.log('  两连接 HEX 都以 f0 开头 → 数据与会话均正常，乱码在管线后续环节，贴回输出继续排查');
+console.log('  连接C name 显示 \\u{1f1f8} 等真实 emoji 转义（而非 \\ufffd）→ typeCast 修复有效，重跑全量即可清零乱码');
+console.log('  连接C name 仍显示 \\ufffd → 字符串类型白名单未命中，贴回输出（含列类型集合行）继续排查');

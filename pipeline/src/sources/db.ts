@@ -53,11 +53,22 @@ const defaultConnect = async (url: string): Promise<DbQueryable> => {
     // dateStrings: DATE/DATETIME 返回原始字符串（如 '2026-11-15'），不转 JS Date——
     // 默认 Date 对象会按连接时区化（UTC+8 机器上 '2026-11-15' → '2026-11-14T16:00:00Z'），
     // 且 rows.ts dateStr 只认 YYYY-MM-DD 前缀；同时与平台 sql-query API 返回格式一致（对账逐位一致的前提）。
-    // charset UTF8MB4_GENERAL_CI：广告名含 emoji/4 字节字符（如 📈🇸🇦），必须宣告 utf8mb4——
-    // 默认 utf8mb3 宣告下 Doris 转码替换成字面 ?；注意小写 'utf8mb4' 不在 mysql2 charset 表内会静默回退（实测 2026-12-01）。
-    conn = await mysql.createConnection({ uri: url, dateStrings: true, charset: 'UTF8MB4_GENERAL_CI' });
-    // 握手包 charset 宣告对 Doris 不生效（实测两轮 charset 参数后 emoji 仍被转成 ?），
-    // 连接建立后显式设置会话字符集——SET NAMES 是 MySQL 生态的权威方式，Doris 兼容支持。
+    // emoji 乱码根因（probe:charset 字节级实证 2026-12-01）：Doris 列元数据声明 utf8mb3，但广告/系列名
+    // 实际存储 4 字节 UTF-8（emoji，HEX=f09f87b8…存储完好）——mysql2 按「列声明 charset」选行解码器
+    //（iconv utf8mb3，3 字节版），4 字节序列解码失败被替换成 U+FFFD（对账输出中的 ????）。
+    // 会话层/握手层修复均无效（SET NAMES 与 charset 宣告实测三轮不改变列解码器选择），
+    // typeCast 对字符串列显式传 'utf8' 走 Node 原生 utf8Slice（完整 4 字节）；NULL 由 mysql2 内建返回 null，
+    // 日期/数字列走 next() 保留 dateStrings 与默认数值转换。
+    conn = await mysql.createConnection({
+      uri: url,
+      dateStrings: true,
+      typeCast: (field, next) =>
+        ['VAR_STRING', 'VARCHAR', 'STRING', 'CHAR', 'TEXT'].includes(field.type)
+          ? field.string('utf8')
+          : next(),
+      // 握手/会话层同步宣告 utf8mb4（防御性：与列解码器选择无关，保持三处字符集一致）
+      charset: 'UTF8MB4_GENERAL_CI',
+    });
     await conn.query('SET NAMES utf8mb4');
   } catch (err) {
     throw new DbConfigError(
