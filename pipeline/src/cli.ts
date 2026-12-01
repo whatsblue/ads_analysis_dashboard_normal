@@ -50,6 +50,7 @@ function parseArgs(argv: string[]): Args {
     merge: process.env.PIPELINE_MERGE === 'true',
   };
   for (const a of argv) {
+    if (a === '--') continue;   // pnpm 9 会把 -- 字面量传给脚本（npm 会丢弃），跳过以兼容两种调用
     if (a.startsWith('--source=')) args.source = a.slice('--source='.length) as SourceKind;
     else if (a.startsWith('--in=')) args.input = a.slice('--in='.length);
     else if (a.startsWith('--out=')) args.out = a.slice('--out='.length);
