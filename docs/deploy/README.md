@@ -63,12 +63,19 @@ set -a; source /etc/ads-pipeline/env; set +a
 bj_month_first=$(date -u -d "+8 hours" +%Y-%m-01)   # 时区无关：显式 UTC+8 计算北京当前月首
 REORC_START=$(date -u -d "$bj_month_first -1 month" +%Y-%m-01) pnpm --filter pipeline start -- --dry
 
-# ② 真实写盘一次，与线上 main 数据全量 diff（tools/reconcile-diff.mjs，预期：既有月份逐位一致，仅新增当月分片）
-REORC_START=$(date -u -d "$bj_month_first -1 month" +%Y-%m-01) pnpm --filter pipeline start
+# ② 对齐窗口等价性验证（两段式对账第一段）：恢复干净 data → 用与线上基线相同的窗口写盘 → 对账
+#    窗口以线上 manifest.range 为准（如基线 genAt=2026-11-27 对应 REORC_START=2026-10-01 / REORC_END=2026-11-26）
+git checkout -- frontend/public/data
+set -a; source /etc/ads-pipeline/env; set +a   # PIPELINE_MERGE=true 必须已导出（缺则 manifest.months 不并集丢历史月）
+REORC_START=2026-10-01 REORC_END=2026-11-26 pnpm --filter pipeline start
 mkdir -p /tmp/ads-baseline && git fetch origin main && \
 git archive origin/main frontend/public/data | tar -x -C /tmp/ads-baseline
 node tools/reconcile-diff.mjs /tmp/ads-baseline/frontend/public/data frontend/public/data
-# ③ PASS 后 feat/direct-db 合 main，服务器切回 main
+#    预期：全部月份分片/_dims/adList 一致（容差内）；残余差异=数仓迟到修正（周日全量收敛语义），逐条定性
+# ③ 真实窗口产物（两段式第二段，上线候选）：日常窗口 REORC_START=当前月首退一月（时区无关计算）
+REORC_START=$(date -u -d "$bj_month_first -1 month" +%Y-%m-01) pnpm --filter pipeline start
+#    预期：manifest.months=历史月份∪新窗口（merge 并集）；新增当月分片属预期
+# ④ PASS 后 feat/direct-db 合 main，服务器切回 main
 ```
 
 ## 5. 上调度

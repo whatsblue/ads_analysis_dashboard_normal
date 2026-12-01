@@ -36,6 +36,10 @@ const valBrief = (v) => {
 // 深比较，返回差异点计数；样例推入 samples（最多 SAMPLE_LIMIT 条）
 function deepDiff(a, b, path, samples) {
   if (a === b) return 0;
+  // 数值容差：两边浮点累加路径/序列化差异（如 81373.46999999999 vs 81373.47）视为一致；
+  // 真实数据漂移（如订单数差 3、金额差 375）仍会被检出
+  if (typeof a === 'number' && typeof b === 'number' &&
+      Math.abs(a - b) <= 1e-6 + 1e-9 * Math.max(Math.abs(a), Math.abs(b))) return 0;
   if (Array.isArray(a) && Array.isArray(b)) {
     let n = Math.abs(a.length - b.length);
     if (a.length !== b.length && samples.length < SAMPLE_LIMIT)
