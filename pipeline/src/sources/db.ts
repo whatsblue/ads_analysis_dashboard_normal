@@ -53,8 +53,9 @@ const defaultConnect = async (url: string): Promise<DbQueryable> => {
     // dateStrings: DATE/DATETIME 返回原始字符串（如 '2026-11-15'），不转 JS Date——
     // 默认 Date 对象会按连接时区化（UTC+8 机器上 '2026-11-15' → '2026-11-14T16:00:00Z'），
     // 且 rows.ts dateStr 只认 YYYY-MM-DD 前缀；同时与平台 sql-query API 返回格式一致（对账逐位一致的前提）。
-    // charset utf8mb4：广告名含 emoji/4 字节字符（如 📈），默认 3 字节 utf8 协商会乱码（实测 2026-12-01）。
-    conn = await mysql.createConnection({ uri: url, dateStrings: true, charset: 'utf8mb4' });
+    // charset UTF8MB4_GENERAL_CI：广告名含 emoji/4 字节字符（如 📈🇸🇦），必须宣告 utf8mb4——
+    // 默认 utf8mb3 宣告下 Doris 转码替换成字面 ?；注意小写 'utf8mb4' 不在 mysql2 charset 表内会静默回退（实测 2026-12-01）。
+    conn = await mysql.createConnection({ uri: url, dateStrings: true, charset: 'UTF8MB4_GENERAL_CI' });
   } catch (err) {
     throw new DbConfigError(
       `DB_URL 连接失败：${err instanceof Error ? err.message : String(err)}。` +
